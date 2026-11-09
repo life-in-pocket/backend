@@ -101,6 +101,7 @@ async def test_creates_task(client, db):
     assert len(tasks) == 1
     assert tasks[0].target_default == 2.0
 
+@pytest.mark.asyncio
 async def test_new_task_belongs_to_current_user(client, db):
     me = await _make_user(db, "me@example.com")
     other = await _make_user(db, "other@example.com")
@@ -111,10 +112,11 @@ async def test_new_task_belongs_to_current_user(client, db):
     other_tasks = (await db.scalars(select(Task).where(Task.owner_id == other.id))).all()
     assert other_tasks == []
 
+@pytest.mark.asyncio
 async def test_update_block_changes_fields(client, db):
     me = await _make_user(db, "me@example.com")
     day_task = await _make_day_task(db, me, "old")
-    payload = {"title": "new", "date": TODAY.isoformat(), "time": 3.0, "target": 5.0}
+    payload = {"title": "new", "date": TODAY.isoformat(), "time": 3.0, "target": 5.0, "active": False}
 
     response = await client.put(f"days/{day_task.id}", json=payload, headers=_auth(me))
 
@@ -124,7 +126,7 @@ async def test_update_block_changes_fields(client, db):
     assert day_task.time == 3.0
     assert day_task.target == 5.0
 
-
+@pytest.mark.asyncio
 async def test_update_block_of_another_user_is_forbidden(client, db):
     me = await _make_user(db, "me@example.com")
     other = await _make_user(db, "other@example.com")
@@ -137,6 +139,7 @@ async def test_update_block_of_another_user_is_forbidden(client, db):
     await db.refresh(day_task, ["task"])
     assert day_task.task.title == "theirs"
 
+@pytest.mark.asyncio
 async def test_update_description(client, db):
     me = await _make_user(db, "me@example.com")
     day_task = await _make_day_task(db, me)
@@ -150,6 +153,8 @@ async def test_update_description(client, db):
     assert response.status_code == 200
     assert response.json()["description"] == "Notes"
 
+
+@pytest.mark.asyncio
 async def test_update_time(client, db):
     me = await _make_user(db, "me@example.com")
     day_task = await _make_day_task(db, me, time=1.0)
@@ -162,6 +167,20 @@ async def test_update_time(client, db):
     await db.refresh(day_task)
     assert day_task.time == 4.5
 
+
+@pytest.mark.asyncio
+async def test_update_active_status(client, db):
+    me = await _make_user(db, "me@example.com")
+    day_task = await _make_day_task(db, me, time=1.0)
+
+    response = await client.patch(
+        f"days/{day_task.id}/active", json={"status": False}, headers=_auth(me)
+    )
+
+    assert response.status_code == 200
+    assert response.json()["is_active"] == False
+
+@pytest.mark.asyncio
 async def test_delete_block(client, db):
     me = await _make_user(db, "me@example.com")
     day_task = await _make_day_task(db, me)
@@ -172,6 +191,8 @@ async def test_delete_block(client, db):
     assert response.status_code == 204
     assert await db.get(DayTask, day_id) is None
 
+
+@pytest.mark.asyncio
 async def test_get_current_user(client, db):
     me = await _make_user(db, "me@example.com")
 
@@ -181,6 +202,8 @@ async def test_get_current_user(client, db):
     assert response.json()["email"] == "me@example.com"
     assert "hashed_password" not in response.json()
 
+
+@pytest.mark.asyncio
 async def test_statistic_includes_only_own_data(client, db):
     me = await _make_user(db, "me@example.com")
     other = await _make_user(db, "other@example.com")
@@ -199,6 +222,7 @@ async def test_statistic_includes_only_own_data(client, db):
     assert "mine" in titles
 
 
+@pytest.mark.asyncio
 async def test_circle_statistic_requires_auth(client):
     response = await client.get(
         "days/circle-statistic",

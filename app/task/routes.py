@@ -4,7 +4,7 @@ from loguru import logger
 from sqlalchemy.orm import contains_eager
 
 from app.dependencies import SessionDep, CurrentUser
-from app.task.schema import DayTaskResponse, BlockCreate, DayTaskTimeUpdate, DayTaskDescriptionUpdate, BlockStatisticResponse, CircleStatisticResponse, DayTaskActiveUpdate
+from app.task.schema import DayTaskResponse, BlockCreate, BlockUpdate, DayTaskTimeUpdate, DayTaskDescriptionUpdate, BlockStatisticResponse, CircleStatisticResponse, DayTaskActiveUpdate
 from app.task.model import Task, DayTask
 from app.task.service import OwnedDayTask, statistic_query, statistic_circle_query
 import datetime
@@ -72,11 +72,11 @@ async def create_block(payload: BlockCreate, db: SessionDep, user: CurrentUser):
     return result
 
 @router_task.put("/{day_task_id}", response_model=DayTaskResponse, status_code=status.HTTP_200_OK)
-async def change_block(changed_task: OwnedDayTask, db: SessionDep, block: BlockCreate):
+async def change_block(changed_task: OwnedDayTask, db: SessionDep, block: BlockUpdate):
     changed_task.task.title = block.title
     changed_task.time = block.time
     changed_task.target = block.target
-    changed_task.is_active = block.active
+    changed_task.is_active = block.is_active
     await db.commit()
     logger.info(f"Data with id: {changed_task.id}, successfully updated")
     return changed_task

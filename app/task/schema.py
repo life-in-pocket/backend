@@ -38,12 +38,14 @@ class BlockCreate(BaseModel):
     time: float = Field(default=0.0, ge=0.0, le=24)
     target: float = Field(gt=0.0, le=24)
     date: datetime.date = Field(default_factory=datetime.date.today)
+    active: bool = Field(default=True)
 
 
 class BlockUpdate(BaseModel):
     title: str = Field(min_length=1, max_length=100)
     time: float = Field(ge=0.0, le=24)
     target: float = Field(gt=0.0, le=24)
+    is_active: bool = Field(alias="isActive")
 
 
 class DayTaskTimeUpdate(BaseModel):
