@@ -2,12 +2,13 @@ from collections import defaultdict
 import datetime
 
 from fastapi import HTTPException, Depends
-from sqlalchemy import select, func
+from sqlalchemy import or_, select, func
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import contains_eager
 from typing import Annotated
 
 from app.dependencies import SessionDep, CurrentUser
-from app.task.model import DayTask, Task
+from app.task.model import DayTask, Task, TaskActivePeriod
 
 
 async def get_owned_day_task(day_task_id: int, db: SessionDep, user: CurrentUser):
@@ -68,3 +69,80 @@ async def statistic_circle_query(first_date: datetime.date, last_date: datetime.
     ]
 
 OwnedDayTask = Annotated[DayTask, Depends(get_owned_day_task)]
+
+
+def _active_period_exists(date: datetime.date):
+    return select(TaskActivePeriod.id).where(
+        TaskActivePeriod.task_id == Task.id,
+        TaskActivePeriod.start_date <= date,
+        or_(
+            TaskActivePeriod.end_date.is_(None),
+            TaskActivePeriod.end_date >= date,
+        ),
+    ).exists()
+
+
+async def _insert_day_tasks_ignoring_conflicts(
+    db: SessionDep, values: list[dict]
+) -> None:
+    if not values:
+        return
+
+    if db.bind.dialect.name == "postgresql":
+        stmt = postgresql.insert(DayTask).values(values).on_conflict_do_nothing(
+            constraint="uq_day_tasks_date"
+        )
+    else:
+        stmt = sqlite.insert(DayTask).values(values).on_conflict_do_nothing(
+            index_elements=["task_id", "date"]
+        )
+    await db.execute(stmt)
+
+
+async def ensure_day_tasks(
+    date: datetime.date,
+    db: SessionDep,
+    user: CurrentUser,
+    *,
+    commit: bool = True,
+) -> None:
+    active = _active_period_exists(date).correlate(Task)
+    stmt = select(Task.id).where(
+        Task.owner_id == user.id,
+        Task.start_date <= date,
+        active,
+    )
+
+    task_ids = (await db.scalars(stmt)).all()
+    values = []
+    for task_id in task_ids:
+        latest = await db.scalar(
+            select(DayTask)
+            .where(DayTask.task_id == task_id)
+            .order_by(DayTask.date.desc())
+            .limit(1)
+        )
+        if (
+            latest is None
+            or not latest.is_active
+            or latest.date + datetime.timedelta(days=1) != date
+        ):
+            continue
+
+        values.append(
+            {
+                "task_id": task_id,
+                "date": date,
+                "time": latest.time,
+                "target": latest.target,
+                "description": latest.description,
+                "is_active": True,
+            }
+        )
+
+    await _insert_day_tasks_ignoring_conflicts(db, values)
+
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()

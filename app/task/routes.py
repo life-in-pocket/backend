@@ -5,8 +5,8 @@ from sqlalchemy.orm import contains_eager
 
 from app.dependencies import SessionDep, CurrentUser
 from app.task.schema import DayTaskResponse, BlockCreate, BlockUpdate, DayTaskTimeUpdate, DayTaskDescriptionUpdate, BlockStatisticResponse, CircleStatisticResponse, DayTaskActiveUpdate
-from app.task.model import Task, DayTask
-from app.task.service import OwnedDayTask, statistic_query, statistic_circle_query
+from app.task.model import Task, DayTask, TaskActivePeriod
+from app.task.service import OwnedDayTask, statistic_query, statistic_circle_query, ensure_day_tasks
 import datetime
 
 from app.user.schema import UserResponse
@@ -15,6 +15,7 @@ router_task = APIRouter(tags=["Tasks"], prefix="/days")
 
 @router_task.get("/{date}/tasks", response_model=list[DayTaskResponse])
 async def get_block(date: datetime.date, db: SessionDep, current_user: CurrentUser):
+    await ensure_day_tasks(date, db, current_user)
     stmt = (
         select(DayTask)
         .join(DayTask.task)
@@ -27,6 +28,7 @@ async def get_block(date: datetime.date, db: SessionDep, current_user: CurrentUs
 
 @router_task.get("/{date}/all-tasks", response_model=list[DayTaskResponse], status_code=status.HTTP_200_OK)
 async def get_all_tasks(date: datetime.date, db: SessionDep, current_user: CurrentUser):
+    await ensure_day_tasks(date, db, current_user)
     stmt = (
         select(DayTask)
         .join(DayTask.task)
@@ -48,15 +50,22 @@ async def create_block(payload: BlockCreate, db: SessionDep, user: CurrentUser):
         owner_id=user.id,
         title=payload.title,
         target_default=payload.target,
+        time_default=payload.time,
+        start_date=payload.date,
     )
     db.add(new_task)
     await db.flush()
+
+    if payload.active:
+        db.add(TaskActivePeriod(task_id=new_task.id, start_date=payload.date))
+        await db.flush()
 
     new_day_task = DayTask(
         task_id=new_task.id,
         date=payload.date,
         time=payload.time,
         target=payload.target,
+        is_active=payload.active,
     )
     db.add(new_day_task)
     await db.commit()
