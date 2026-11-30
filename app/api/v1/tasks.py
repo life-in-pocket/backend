@@ -1,12 +1,12 @@
-from fastapi import APIRouter, Depends, status, Response, HTTPException
+from fastapi import APIRouter, status, Response, HTTPException
 from sqlalchemy import select
 from loguru import logger
 from sqlalchemy.orm import contains_eager
 
-from app.api.deps import SessionDep, CurrentUser
+from app.api.deps import SessionDep, CurrentUser, OwnedDayTask
 from app.task.schemas import DayTaskResponse, BlockCreate, BlockUpdate, DayTaskTimeUpdate, DayTaskDescriptionUpdate, BlockStatisticResponse, CircleStatisticResponse, DayTaskActiveUpdate
 from app.task.model import Task, DayTask, TaskActivePeriod
-from app.task.service import OwnedDayTask, statistic_query, statistic_circle_query, ensure_day_tasks
+from app.task.service import ensure_day_tasks
 import datetime
 
 router = APIRouter(tags=["Tasks"], prefix="/days")
@@ -115,15 +115,3 @@ async def delete_block(delete_task: OwnedDayTask, db: SessionDep):
     await db.commit()
     logger.info(f"Data with id: {delete_task.id}, successfully deleted")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-@router.get("/statistic", response_model=list[BlockStatisticResponse], status_code=status.HTTP_200_OK)
-async def get_statistic(first_date: datetime.date, last_date: datetime.date, db: SessionDep, current_user: CurrentUser):
-    statistic_data = await statistic_query(first_date, last_date, db, current_user)
-    logger.info(f"Data with successfully fetched")
-    return statistic_data
-
-@router.get("/circle-statistic", response_model=list[CircleStatisticResponse], status_code=status.HTTP_200_OK)
-async def get_circle_statistic(first_date: datetime.date, last_date: datetime.date, db: SessionDep, current_user: CurrentUser):
-    statistic_data = await statistic_circle_query(first_date, last_date, db, current_user)
-    logger.info(f"Data with successfully fetched")
-    return statistic_data
