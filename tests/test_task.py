@@ -212,7 +212,7 @@ async def test_delete_block(client, db):
 async def test_get_current_user(client, db):
     me = await _make_user(db, "me@example.com")
 
-    response = await client.get("days/user", headers=_auth(me))
+    response = await client.get("users/me", headers=_auth(me))
 
     assert response.status_code == 200
     assert response.json()["email"] == "me@example.com"

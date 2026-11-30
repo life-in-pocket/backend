@@ -6,7 +6,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Annotated
 
-from app.database import async_session
+from app.db.session import async_session
 from app.core.config import settings
 from app.user.model import User
 

@@ -3,21 +3,21 @@ from sqlalchemy import select
 from datetime import datetime, timezone, timedelta
 
 from app.core.redis import redis_client
-from app.dependencies import SessionDep
-from app.user.schema import UserResponse, UserCreate, Token, UserLogin, VerifyIn, EmailIn
+from app.api.deps import SessionDep
+from app.user.schemas import UserResponse, UserCreate, Token, UserLogin, VerifyIn, EmailIn
 from app.user.model import User
 from app.user.service import create_verification_token, hash_token, send_verification_email, send_welcome_email, as_utc
 from app.core.security import hash_password, verify_password, create_access_token
 from app.core.config import settings
 
-router_user = APIRouter(prefix="/auth", tags=["Authentication"])
+router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 VERIFY_TTL = timedelta(hours=24)
 MAX_LOGIN_ATTEMPTS = 5
 LOCK_SECONDS = 15 * 60
 LOCK_MAIL_SECONDS = 60
 
-@router_user.post("/register", response_model=UserResponse)
+@router.post("/register", response_model=UserResponse)
 async def register(user: UserCreate, db: SessionDep, background_tasks: BackgroundTasks):
     existing_user = await db.scalar(select(User).where(User.email == user.email))
     if existing_user:
@@ -41,7 +41,7 @@ async def register(user: UserCreate, db: SessionDep, background_tasks: Backgroun
     background_tasks.add_task(send_verification_email, user.email, user.username, token)
     return new_user
 
-@router_user.post("/login", response_model=Token)
+@router.post("/login", response_model=Token)
 async def login(user_login: UserLogin, db: SessionDep):
     attempts_key = f"login_attempts:{user_login.email.lower()}"
 
@@ -64,7 +64,7 @@ async def login(user_login: UserLogin, db: SessionDep):
     token = create_access_token({"sub": str(user.id)})
     return Token(access_token=token, token_type="bearer")
 
-@router_user.post("/verify")
+@router.post("/verify")
 async def verify_email(verify: VerifyIn, background: BackgroundTasks, db: SessionDep):
     user = await db.scalar(
         select(User).where(User.verification_token_hash == hash_token(verify.token))
@@ -82,7 +82,7 @@ async def verify_email(verify: VerifyIn, background: BackgroundTasks, db: Sessio
         background.add_task(send_welcome_email, user.email, user.username)
     return {"message": "Email verified"}
 
-@router_user.post("/resend-verification", status_code=202)
+@router.post("/resend-verification", status_code=202)
 async def resend_verification(background_tasks: BackgroundTasks, db: SessionDep, adress: EmailIn):
     cooldown_key = f"resend_verification:{adress.email.lower()}"
     if await redis_client.exists(cooldown_key):

@@ -3,10 +3,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect, text
+
+from app.api.v1.router import router as api_router
 from app.core.config import settings
-from app.task.routes import router_task
-from app.user.routes import router_user
-from app.database import engine, Base
+from app.db.base import Base
+from app.db.session import engine
 
 
 def _rename_legacy_active_period_table(sync_conn) -> None:
@@ -43,5 +44,4 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(router_task)
-app.include_router(router_user)
+app.include_router(api_router)

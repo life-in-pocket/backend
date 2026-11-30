@@ -7,7 +7,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import contains_eager
 from typing import Annotated
 
-from app.dependencies import SessionDep, CurrentUser
+from app.api.deps import SessionDep, CurrentUser
 from app.task.model import DayTask, Task, TaskActivePeriod
 
 
