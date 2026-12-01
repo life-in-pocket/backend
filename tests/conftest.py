@@ -4,12 +4,10 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from app.main import app
-from app.dependencies import get_db
-from app.database import Base
-from app.user.model import User
-from app.user import routes as user_routes
+from app.api.deps import get_db
 from app.core import redis as redis_module
+from app.db.base import Base
+from app.main import app
 
 TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
 
@@ -38,7 +36,6 @@ async def db(engine):
 async def fake_redis(monkeypatch):
     fake = fakeredis.aioredis.FakeRedis(decode_responses=True)
     monkeypatch.setattr(redis_module, "redis_client", fake)
-    monkeypatch.setattr(user_routes, "redis_client", fake)
     yield fake
     await fake.flushall()
     await fake.aclose()

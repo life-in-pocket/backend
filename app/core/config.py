@@ -1,4 +1,7 @@
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
 
 class Settings(BaseSettings):
     BACKEND_CORS_ORIGINS: list[str] = [
@@ -24,6 +27,9 @@ class Settings(BaseSettings):
     MAIL_SSL_TLS: bool = False
     USE_CREDENTIALS: bool = True
     VALIDATE_CERTS: bool = True
+
+    SQL_ECHO: bool = False
+    TEMPLATE_DIR: Path = Path(__file__).resolve().parents[1] / "templates"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

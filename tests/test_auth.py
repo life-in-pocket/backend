@@ -34,3 +34,14 @@ async def test_wrong_password(client):
     )
     assert response.status_code == 401
 
+
+async def test_resend_verification_unknown_email(client):
+    response = await client.post(
+        "/auth/resend-verification",
+        json={"email": "unknown@example.com"},
+    )
+    assert response.status_code == 202
+    assert response.json() == {
+        "message": "If the account exists, a new email was sent."
+    }
+

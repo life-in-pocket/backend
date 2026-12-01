@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from app.core.security import create_access_token
 from app.user.model import User
-from app.task.model import Task, DayTask
+from app.task.model import Task, DayTask, TaskActivePeriod
 
 TODAY = date(2026, 11, 2)
 PAYLOAD = {
@@ -28,10 +28,26 @@ def _auth(user: User) -> dict:
     token = create_access_token({"sub": str(user.id)})
     return {"Authorization": f"Bearer {token}"}
 
-async def _make_task(db, owner: User, title: str = "task") -> Task:
-    task = Task(title=title, owner_id=owner.id, target_default=2.0)
+async def _make_task(
+    db,
+    owner: User,
+    title: str = "task",
+    time: float = 2.0,
+    start_date: date = TODAY,
+    active: bool = False,
+) -> Task:
+    task = Task(
+        title=title,
+        owner_id=owner.id,
+        target_default=2.0,
+        time_default=time,
+        start_date=start_date,
+    )
     db.add(task)
     await db.flush()
+    if active:
+        db.add(TaskActivePeriod(task_id=task.id, start_date=start_date, end_date=None))
+        await db.flush()
     return task
 
 async def _make_day_task(db, owner, title="task", time=1.0, target=2.0) -> DayTask:
@@ -101,6 +117,7 @@ async def test_creates_task(client, db):
     assert len(tasks) == 1
     assert tasks[0].target_default == 2.0
 
+@pytest.mark.asyncio
 async def test_new_task_belongs_to_current_user(client, db):
     me = await _make_user(db, "me@example.com")
     other = await _make_user(db, "other@example.com")
@@ -111,10 +128,11 @@ async def test_new_task_belongs_to_current_user(client, db):
     other_tasks = (await db.scalars(select(Task).where(Task.owner_id == other.id))).all()
     assert other_tasks == []
 
+@pytest.mark.asyncio
 async def test_update_block_changes_fields(client, db):
     me = await _make_user(db, "me@example.com")
     day_task = await _make_day_task(db, me, "old")
-    payload = {"title": "new", "date": TODAY.isoformat(), "time": 3.0, "target": 5.0}
+    payload = {"title": "new", "date": TODAY.isoformat(), "time": 3.0, "target": 5.0, "active": False}
 
     response = await client.put(f"days/{day_task.id}", json=payload, headers=_auth(me))
 
@@ -124,7 +142,7 @@ async def test_update_block_changes_fields(client, db):
     assert day_task.time == 3.0
     assert day_task.target == 5.0
 
-
+@pytest.mark.asyncio
 async def test_update_block_of_another_user_is_forbidden(client, db):
     me = await _make_user(db, "me@example.com")
     other = await _make_user(db, "other@example.com")
@@ -137,6 +155,7 @@ async def test_update_block_of_another_user_is_forbidden(client, db):
     await db.refresh(day_task, ["task"])
     assert day_task.task.title == "theirs"
 
+@pytest.mark.asyncio
 async def test_update_description(client, db):
     me = await _make_user(db, "me@example.com")
     day_task = await _make_day_task(db, me)
@@ -150,6 +169,8 @@ async def test_update_description(client, db):
     assert response.status_code == 200
     assert response.json()["description"] == "Notes"
 
+
+@pytest.mark.asyncio
 async def test_update_time(client, db):
     me = await _make_user(db, "me@example.com")
     day_task = await _make_day_task(db, me, time=1.0)
@@ -162,6 +183,20 @@ async def test_update_time(client, db):
     await db.refresh(day_task)
     assert day_task.time == 4.5
 
+
+@pytest.mark.asyncio
+async def test_update_active_status(client, db):
+    me = await _make_user(db, "me@example.com")
+    day_task = await _make_day_task(db, me, time=1.0)
+
+    response = await client.patch(
+        f"days/{day_task.id}/active", json={"status": False}, headers=_auth(me)
+    )
+
+    assert response.status_code == 200
+    assert response.json()["is_active"] == False
+
+@pytest.mark.asyncio
 async def test_delete_block(client, db):
     me = await _make_user(db, "me@example.com")
     day_task = await _make_day_task(db, me)
@@ -172,15 +207,19 @@ async def test_delete_block(client, db):
     assert response.status_code == 204
     assert await db.get(DayTask, day_id) is None
 
+
+@pytest.mark.asyncio
 async def test_get_current_user(client, db):
     me = await _make_user(db, "me@example.com")
 
-    response = await client.get("days/user", headers=_auth(me))
+    response = await client.get("users/me", headers=_auth(me))
 
     assert response.status_code == 200
     assert response.json()["email"] == "me@example.com"
     assert "hashed_password" not in response.json()
 
+
+@pytest.mark.asyncio
 async def test_statistic_includes_only_own_data(client, db):
     me = await _make_user(db, "me@example.com")
     other = await _make_user(db, "other@example.com")
@@ -199,9 +238,219 @@ async def test_statistic_includes_only_own_data(client, db):
     assert "mine" in titles
 
 
+@pytest.mark.asyncio
 async def test_circle_statistic_requires_auth(client):
     response = await client.get(
         "days/circle-statistic",
         params={"first_date": TODAY.isoformat(), "last_date": TODAY.isoformat()},
     )
     assert response.status_code in (401, 403)
+
+
+@pytest.mark.asyncio
+async def test_create_stores_defaults_and_open_period(client, db):
+    me = await _make_user(db, "me@example.com")
+
+    response = await client.post("/days/day-tasks", json=PAYLOAD, headers=_auth(me))
+
+    assert response.status_code == 201
+    task = (await db.scalars(select(Task).where(Task.owner_id == me.id))).one()
+    assert task.start_date == TODAY
+    assert task.time_default == PAYLOAD["time"]
+
+    periods = (
+        await db.scalars(
+            select(TaskActivePeriod).where(TaskActivePeriod.task_id == task.id)
+        )
+    ).all()
+    assert len(periods) == 1
+    assert periods[0].start_date == TODAY
+    assert periods[0].end_date is None
+
+
+@pytest.mark.asyncio
+async def test_create_inactive_block_has_no_period(client, db):
+    me = await _make_user(db, "me@example.com")
+    payload = {**PAYLOAD, "title": "Inactive", "active": False}
+
+    response = await client.post("/days/day-tasks", json=payload, headers=_auth(me))
+
+    assert response.status_code == 201
+    assert response.json()["is_active"] is False
+    task = (await db.scalars(select(Task).where(Task.owner_id == me.id))).one()
+    periods = (
+        await db.scalars(
+            select(TaskActivePeriod).where(TaskActivePeriod.task_id == task.id)
+        )
+    ).all()
+    assert periods == []
+
+
+@pytest.mark.asyncio
+async def test_get_next_day_generates_block_from_latest(client, db):
+    me = await _make_user(db, "me@example.com")
+    task = await _make_task(db, me, "daily", time=3.0, active=True)
+    db.add(
+        DayTask(
+            task_id=task.id,
+            date=TODAY,
+            time=3.0,
+            target=2.0,
+            description="from yesterday",
+        )
+    )
+    await db.commit()
+    target_date = TODAY + timedelta(days=1)
+
+    response = await client.get(
+        f"/days/{target_date.isoformat()}/tasks", headers=_auth(me)
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body) == 1
+    assert body[0]["date"] == target_date.isoformat()
+    assert body[0]["time"] == 3.0
+    assert body[0]["target"] == 2.0
+    assert body[0]["description"] == "from yesterday"
+    assert body[0]["task"]["title"] == "daily"
+
+    row = await db.scalar(
+        select(DayTask).where(
+            DayTask.task_id == task.id, DayTask.date == target_date
+        )
+    )
+    assert row is not None
+
+
+@pytest.mark.asyncio
+async def test_get_does_not_backfill_skipped_dates(client, db):
+    me = await _make_user(db, "me@example.com")
+    task = await _make_task(db, me, "daily", active=True)
+    db.add(DayTask(task_id=task.id, date=TODAY, time=1.0, target=2.0))
+    await db.commit()
+    target_date = TODAY + timedelta(days=3)
+
+    response = await client.get(
+        f"/days/{target_date.isoformat()}/tasks", headers=_auth(me)
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
+    rows = (
+        await db.scalars(
+            select(DayTask).where(
+                DayTask.task_id == task.id, DayTask.date == target_date
+            )
+        )
+    ).all()
+    assert rows == []
+
+
+@pytest.mark.asyncio
+async def test_get_does_not_generate_before_start_date(client, db):
+    me = await _make_user(db, "me@example.com")
+    task = await _make_task(
+        db, me, "later", start_date=TODAY + timedelta(days=3), active=True
+    )
+
+    response = await client.get(f"/days/{TODAY.isoformat()}/tasks", headers=_auth(me))
+
+    assert response.status_code == 200
+    assert response.json() == []
+    rows = (await db.scalars(select(DayTask).where(DayTask.task_id == task.id))).all()
+    assert rows == []
+
+
+@pytest.mark.asyncio
+async def test_get_does_not_create_next_day_from_inactive_block(client, db):
+    me = await _make_user(db, "me@example.com")
+    task = await _make_task(db, me, "daily", active=True)
+    db.add(
+        DayTask(
+            task_id=task.id,
+            date=TODAY,
+            time=1.0,
+            target=2.0,
+            is_active=False,
+        )
+    )
+    await db.commit()
+
+    response = await client.get(
+        f"/days/{(TODAY + timedelta(days=1)).isoformat()}/tasks", headers=_auth(me)
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+@pytest.mark.asyncio
+async def test_get_generation_is_idempotent(client, db):
+    me = await _make_user(db, "me@example.com")
+    task = await _make_task(db, me, "daily", active=True)
+    db.add(DayTask(task_id=task.id, date=TODAY, time=1.0, target=2.0))
+    await db.commit()
+    target_date = TODAY + timedelta(days=1)
+    url = f"/days/{target_date.isoformat()}/tasks"
+
+    first = await client.get(url, headers=_auth(me))
+    second = await client.get(url, headers=_auth(me))
+
+    assert first.status_code == second.status_code == 200
+    assert len(first.json()) == len(second.json()) == 1
+    rows = (
+        await db.scalars(
+            select(DayTask).where(
+                DayTask.task_id == task.id, DayTask.date == target_date
+            )
+        )
+    ).all()
+    assert len(rows) == 1
+
+
+@pytest.mark.asyncio
+async def test_generation_ignores_other_users_blocks(client, db):
+    me = await _make_user(db, "me@example.com")
+    other = await _make_user(db, "other@example.com")
+    task = await _make_task(db, other, "theirs", active=True)
+    db.add(DayTask(task_id=task.id, date=TODAY, time=1.0, target=2.0))
+    await db.commit()
+    target_date = TODAY + timedelta(days=1)
+
+    response = await client.get(
+        f"/days/{target_date.isoformat()}/tasks", headers=_auth(me)
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
+    row = await db.scalar(
+        select(DayTask).where(
+            DayTask.task_id == task.id, DayTask.date == target_date
+        )
+    )
+    assert row is None
+
+
+@pytest.mark.asyncio
+async def test_generation_preserves_existing_per_day_values(client, db):
+    me = await _make_user(db, "me@example.com")
+    task = await _make_task(db, me, "daily", time=3.0, active=True)
+    target_date = TODAY + timedelta(days=1)
+    existing = DayTask(
+        task_id=task.id,
+        date=target_date,
+        time=9.5,
+        target=8.0,
+        description="my note",
+        is_active=True,
+    )
+    db.add(existing)
+    await db.commit()
+
+    await client.get(f"/days/{target_date.isoformat()}/tasks", headers=_auth(me))
+
+    await db.refresh(existing)
+    assert existing.time == 9.5
+    assert existing.target == 8.0
+    assert existing.description == "my note"
