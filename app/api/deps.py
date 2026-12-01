@@ -11,7 +11,7 @@ from typing import Annotated
 from app.db.session import async_session
 from app.core.config import settings
 from app.user.model import User
-from app.task.model import DayTask
+from app.task.model import DayTask, Task
 
 bearer_schema = HTTPBearer()
 

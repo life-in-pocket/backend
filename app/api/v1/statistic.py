@@ -1,5 +1,6 @@
+import datetime
+
 from fastapi import APIRouter, status
-from datetime import datetime
 from loguru import logger
 
 from app.api.deps import SessionDep, CurrentUser

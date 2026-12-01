@@ -1,15 +1,15 @@
 from collections import defaultdict
 import datetime
 
-from sqlalchemy import or_, select, func
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects import postgresql, sqlite
+from sqlalchemy.ext.asyncio import AsyncSession
 
-
-from app.api.deps import SessionDep, CurrentUser
 from app.task.model import DayTask, Task, TaskActivePeriod
+from app.user.model import User
 
 
-async def statistic_query(first_date: datetime.date, last_date: datetime.date, db: SessionDep, user: CurrentUser):
+async def statistic_query(first_date: datetime.date, last_date: datetime.date, db: AsyncSession, user: User):
     stmt = (
         select(DayTask.id, Task.title, DayTask.date, DayTask.time)
         .join(DayTask.task)
@@ -33,7 +33,7 @@ async def statistic_query(first_date: datetime.date, last_date: datetime.date, d
         for title, records in grouped.items()
     ]
 
-async def statistic_circle_query(first_date: datetime.date, last_date: datetime.date, db: SessionDep, user: CurrentUser):
+async def statistic_circle_query(first_date: datetime.date, last_date: datetime.date, db: AsyncSession, user: User):
     stmt = (
         select(
             Task.title,
@@ -65,7 +65,7 @@ def _active_period_exists(date: datetime.date):
 
 
 async def _insert_day_tasks_ignoring_conflicts(
-    db: SessionDep, values: list[dict]
+    db: AsyncSession, values: list[dict]
 ) -> None:
     if not values:
         return
@@ -83,8 +83,8 @@ async def _insert_day_tasks_ignoring_conflicts(
 
 async def ensure_day_tasks(
     date: datetime.date,
-    db: SessionDep,
-    user: CurrentUser,
+    db: AsyncSession,
+    user: User,
     *,
     commit: bool = True,
 ) -> None:

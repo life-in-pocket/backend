@@ -1,15 +1,19 @@
 import hashlib
 import logging
 import secrets
-from fastapi import BackgroundTasks
 from datetime import datetime, timedelta, timezone
 
+from fastapi import BackgroundTasks, HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import redis as redis_module
 from app.core.config import settings
 from app.core.mail import send_email
-from app.api.deps import SessionDep
-from app.user.schemas import UserCreate, UserResponse
+from app.core.security import create_access_token, hash_password, verify_password
 from app.user.model import User
-from app.core.security import hash_password
+from app.user.schemas import EmailIn, UserCreate, UserLogin
+
 
 logger = logging.getLogger(__name__)
 
@@ -21,8 +25,6 @@ LOCK_MAIL_SECONDS = 60
 
 def create_verification_token() -> tuple[str, str]:
     token = secrets.token_urlsafe(32)
-    print("token:", token)
-    print("hash:", hash_token(token))
     return token, hash_token(token)
 
 
@@ -65,7 +67,8 @@ def as_utc(value: datetime | None) -> datetime | None:
         return value.replace(tzinfo=timezone.utc)
     return value
 
-async def register_user(db: SessionDep, user: UserCreate, background_tasks: BackgroundTasks) -> User:
+
+async def register_user(db: AsyncSession, user: UserCreate, background_tasks: BackgroundTasks) -> User:
     token, token_hash = create_verification_token()
 
     new_user = User(
@@ -74,7 +77,7 @@ async def register_user(db: SessionDep, user: UserCreate, background_tasks: Back
         hashed_password=hash_password(user.password),
         email_verified=False,
         verification_token_hash=token_hash,
-        verification_token_expires_at=datetime.now(timezone.utc) + VERIFY_TTL,
+        verification_token_expires_at=verification_expiry(),
     )
 
     db.add(new_user)
@@ -85,4 +88,60 @@ async def register_user(db: SessionDep, user: UserCreate, background_tasks: Back
 
     return new_user
 
-# async def authenticate_user(db: SessionDep, user: User) -> str:
+
+async def authenticate_user(db: AsyncSession, user_login: UserLogin) -> str:
+    attempts_key = f"login_attempts:{user_login.email.lower()}"
+    redis = redis_module.redis_client
+
+    attempts = int(await redis.get(attempts_key) or 0)
+    if attempts >= MAX_LOGIN_ATTEMPTS:
+        raise HTTPException(status_code=429, detail="Too many attempts. Try again later.")
+
+    user = await db.scalar(select(User).where(User.email == user_login.email))
+    if user is None or not verify_password(user_login.password, user.hashed_password):
+        count = await redis.incr(attempts_key)
+        if count == 1:
+            await redis.expire(attempts_key, LOCK_SECONDS)
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    if not user.email_verified:
+        raise HTTPException(status_code=403, detail="Please verify your email first")
+
+    await redis.delete(attempts_key)
+
+    token = create_access_token({"sub": str(user.id)})
+    return token
+
+
+async def verify_user(db: AsyncSession, token: str, background: BackgroundTasks) -> None:
+    user = await db.scalar(
+        select(User).where(User.verification_token_hash == hash_token(token))
+    )
+    expires = as_utc(user.verification_token_expires_at) if user else None
+    if user is None or expires is None or expires < datetime.now(timezone.utc):
+        raise HTTPException(status_code=400, detail="Invalid or expired token")
+
+    user.email_verified = True
+    user.verification_token_hash = None
+    user.verification_token_expires_at = None
+    await db.commit()
+
+    if settings.SEND_WELCOME_EMAIL:
+        background.add_task(send_welcome_email, user.email, user.username)
+
+
+async def resend_verification(background_tasks: BackgroundTasks, db: AsyncSession, address: EmailIn) -> None:
+    cooldown_key = f"resend_verification:{address.email.lower()}"
+    redis = redis_module.redis_client
+    if await redis.exists(cooldown_key):
+        raise HTTPException(status_code=429, detail="Please wait before requesting another email")
+
+    await redis.set(cooldown_key, "1", ex=LOCK_MAIL_SECONDS)
+
+    user = await db.scalar(select(User).where(User.email == address.email))
+    if user and not user.email_verified:
+        token, token_hash = create_verification_token()
+        user.verification_token_hash = token_hash
+        user.verification_token_expires_at = verification_expiry()
+        await db.commit()
+        background_tasks.add_task(send_verification_email, user.email, user.username, token)

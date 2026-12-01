@@ -5,7 +5,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from app.api.deps import get_db
-from app.api.v1 import auth as auth_routes
 from app.core import redis as redis_module
 from app.db.base import Base
 from app.main import app
@@ -37,7 +36,6 @@ async def db(engine):
 async def fake_redis(monkeypatch):
     fake = fakeredis.aioredis.FakeRedis(decode_responses=True)
     monkeypatch.setattr(redis_module, "redis_client", fake)
-    monkeypatch.setattr(auth_routes, "redis_client", fake)
     yield fake
     await fake.flushall()
     await fake.aclose()
