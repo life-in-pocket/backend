@@ -1,6 +1,7 @@
 import datetime
-from pydantic import BaseModel
-from pydantic import AliasChoices, Field, ConfigDict
+
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+
 
 class DayTaskBase(BaseModel):
     is_active: bool = True
@@ -39,6 +40,7 @@ class BlockCreate(BaseModel):
     target: float = Field(gt=0.0, le=24)
     date: datetime.date = Field(default_factory=datetime.date.today)
     active: bool = Field(default=True)
+    description: str | None = Field(default=None, max_length=2000)
 
 
 class BlockUpdate(BaseModel):

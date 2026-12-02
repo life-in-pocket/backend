@@ -1,6 +1,7 @@
-from pwdlib import PasswordHash
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+
 import jwt
+from pwdlib import PasswordHash
 
 from app.core.config import settings
 
@@ -17,5 +18,5 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 def create_access_token(data: dict, expires_delta: timedelta = timedelta(minutes=30)):
     to_encode = data.copy()
-    to_encode.update({"exp": datetime.now(timezone.utc) + expires_delta})
+    to_encode.update({"exp": datetime.now(UTC) + expires_delta})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)

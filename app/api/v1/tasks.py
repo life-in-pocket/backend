@@ -1,117 +1,101 @@
-from fastapi import APIRouter, status, Response, HTTPException
-from sqlalchemy import select
-from loguru import logger
-from sqlalchemy.orm import contains_eager
-
-from app.api.deps import SessionDep, CurrentUser, OwnedDayTask
-from app.task.schemas import DayTaskResponse, BlockCreate, BlockUpdate, DayTaskTimeUpdate, DayTaskDescriptionUpdate, BlockStatisticResponse, CircleStatisticResponse, DayTaskActiveUpdate
-from app.task.model import Task, DayTask, TaskActivePeriod
-from app.task.service import ensure_day_tasks
 import datetime
+
+from fastapi import APIRouter, Response, status
+from loguru import logger
+
+from app.api.deps import CurrentUser, OwnedDayTask, SessionDep
+from app.task import service as task_service
+from app.task.schemas import (
+    BlockCreate,
+    BlockUpdate,
+    DayTaskActiveUpdate,
+    DayTaskDescriptionUpdate,
+    DayTaskResponse,
+    DayTaskTimeUpdate,
+)
 
 router = APIRouter(tags=["Tasks"], prefix="/days")
 
+
 @router.get("/{date}/tasks", response_model=list[DayTaskResponse])
 async def get_block(date: datetime.date, db: SessionDep, current_user: CurrentUser):
-    await ensure_day_tasks(date, db, current_user)
-    stmt = (
-        select(DayTask)
-        .join(DayTask.task)
-        .where(DayTask.date == date, Task.owner_id == current_user.id)
-        .where(DayTask.is_active == True)
-        .options(contains_eager(DayTask.task))
+    return await task_service.get_day_tasks(
+        date, db, current_user, active_only=True
     )
-    result = await db.scalars(stmt)
-    return result.all()
 
-@router.get("/{date}/all-tasks", response_model=list[DayTaskResponse], status_code=status.HTTP_200_OK)
+
+@router.get(
+    "/{date}/all-tasks",
+    response_model=list[DayTaskResponse],
+    status_code=status.HTTP_200_OK,
+)
 async def get_all_tasks(date: datetime.date, db: SessionDep, current_user: CurrentUser):
-    await ensure_day_tasks(date, db, current_user)
-    stmt = (
-        select(DayTask)
-        .join(DayTask.task)
-        .where(DayTask.date == date, Task.owner_id == current_user.id)
-        .options(contains_eager(DayTask.task))
+    return await task_service.get_day_tasks(
+        date, db, current_user, active_only=False
     )
-    result = await db.scalars(stmt)
-    return result.all()
 
-@router.post("/day-tasks", response_model=DayTaskResponse, status_code=status.HTTP_201_CREATED)
+
+@router.post(
+    "/day-tasks", response_model=DayTaskResponse, status_code=status.HTTP_201_CREATED
+)
 async def create_block(payload: BlockCreate, db: SessionDep, user: CurrentUser):
-    existing = await db.scalar(
-        select(Task).where(Task.title == payload.title, Task.owner_id == user.id)
-    )
-    if existing:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Task already exists")
-
-    new_task = Task(
-        owner_id=user.id,
-        title=payload.title,
-        target_default=payload.target,
-        time_default=payload.time,
-        start_date=payload.date,
-    )
-    db.add(new_task)
-    await db.flush()
-
-    if payload.active:
-        db.add(TaskActivePeriod(task_id=new_task.id, start_date=payload.date))
-        await db.flush()
-
-    new_day_task = DayTask(
-        task_id=new_task.id,
-        date=payload.date,
-        time=payload.time,
-        target=payload.target,
-        is_active=payload.active,
-    )
-    db.add(new_day_task)
-    await db.commit()
-
-    stmt = (
-        select(DayTask)
-        .join(DayTask.task)
-        .where(DayTask.id == new_day_task.id, Task.owner_id == user.id)
-        .options(contains_eager(DayTask.task))
-    )
-    result = await db.scalar(stmt)
+    result = await task_service.create_block(payload, db, user)
     logger.info("Data successfully created")
     return result
 
-@router.put("/{day_task_id}", response_model=DayTaskResponse, status_code=status.HTTP_200_OK)
+
+@router.put(
+    "/{day_task_id}", response_model=DayTaskResponse, status_code=status.HTTP_200_OK
+)
 async def change_block(changed_task: OwnedDayTask, db: SessionDep, block: BlockUpdate):
-    changed_task.task.title = block.title
-    changed_task.time = block.time
-    changed_task.target = block.target
-    changed_task.is_active = block.is_active
-    await db.commit()
+    result = await task_service.update_block(changed_task, block, db)
     logger.info(f"Data with id: {changed_task.id}, successfully updated")
-    return changed_task
+    return result
 
-@router.put("/{day_task_id}/description", response_model=DayTaskResponse, status_code=status.HTTP_200_OK)
-async def update_description(update_task: OwnedDayTask, db: SessionDep, description_data: DayTaskDescriptionUpdate):
-    update_task.description = description_data.description
-    await db.commit()
+
+@router.put(
+    "/{day_task_id}/description",
+    response_model=DayTaskResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def update_description(
+    update_task: OwnedDayTask, db: SessionDep, description_data: DayTaskDescriptionUpdate
+):
+    result = await task_service.update_day_task_description(
+        update_task, description_data, db
+    )
     logger.info(f"Description with id: {update_task.id}, successfully updated")
-    return update_task
+    return result
 
-@router.patch("/{day_task_id}/time", response_model=DayTaskResponse, status_code=status.HTTP_200_OK)
-async def update_time(update_task: OwnedDayTask, db: SessionDep, time_data: DayTaskTimeUpdate):
-    update_task.time = time_data.time
-    await db.commit()
+
+@router.patch(
+    "/{day_task_id}/time",
+    response_model=DayTaskResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def update_time(
+    update_task: OwnedDayTask, db: SessionDep, time_data: DayTaskTimeUpdate
+):
+    result = await task_service.update_day_task_time(update_task, time_data, db)
     logger.info(f"Time with id: {update_task.id}, successfully updated")
-    return update_task
+    return result
 
-@router.patch("/{day_task_id}/active", response_model=DayTaskResponse, status_code=status.HTTP_200_OK)
-async def update_active(update_task: OwnedDayTask, db: SessionDep, active: DayTaskActiveUpdate):
-    update_task.is_active = active.status
-    await db.commit()
+
+@router.patch(
+    "/{day_task_id}/active",
+    response_model=DayTaskResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def update_active(
+    update_task: OwnedDayTask, db: SessionDep, active: DayTaskActiveUpdate
+):
+    result = await task_service.update_day_task_active(update_task, active, db)
     logger.info(f"Active with id: {update_task.id}, successfully updated")
-    return update_task
+    return result
+
 
 @router.delete("/{day_task_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_block(delete_task: OwnedDayTask, db: SessionDep):
-    await db.delete(delete_task)
-    await db.commit()
+    await task_service.delete_day_task(delete_task, db)
     logger.info(f"Data with id: {delete_task.id}, successfully deleted")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
