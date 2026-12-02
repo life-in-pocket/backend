@@ -1,7 +1,6 @@
 from datetime import date, timedelta
 
 import pytest
-import pytest_asyncio
 from sqlalchemy import select
 
 from app.core.security import create_access_token
@@ -227,7 +226,7 @@ async def test_statistic_includes_only_own_data(client, db):
     await _make_day_task(db, other, "theirs", time=9.0)
 
     response = await client.get(
-        "days/statistic",
+        "statistic/histogram",
         params={"first_date": TODAY.isoformat(), "last_date": TODAY.isoformat()},
         headers=_auth(me),
     )
@@ -241,7 +240,7 @@ async def test_statistic_includes_only_own_data(client, db):
 @pytest.mark.asyncio
 async def test_circle_statistic_requires_auth(client):
     response = await client.get(
-        "days/circle-statistic",
+        "statistic/circle-statistic",
         params={"first_date": TODAY.isoformat(), "last_date": TODAY.isoformat()},
     )
     assert response.status_code in (401, 403)
