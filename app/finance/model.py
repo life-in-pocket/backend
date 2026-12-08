@@ -1,14 +1,14 @@
 from datetime import datetime
 
 from sqlalchemy.orm import mapped_column, Mapped, relationship
-from sqlalchemy import ForeignKey, UniqueConstraint
+from sqlalchemy import ForeignKey
 
 from app.db.base import Base
 
 class Finance(Base):
     __tablename__ = "finance"
 
-    id: Mapped[int] = mapped_column(primary_key=True, auto_increment=True)
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("user.id"))
     finance_type_id: Mapped[int] = mapped_column(ForeignKey("finance_type.id"))
     title: Mapped[str]
@@ -16,7 +16,7 @@ class Finance(Base):
 
 class FinanceMonth(Base):
     __tablename__ = "finance_month"
-    id: Mapped[int] = mapped_column(primary_key=True, auto_increment=True)
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     finance_id: Mapped[int] = mapped_column(ForeignKey("finance.id"))
     start_date: Mapped[datetime]
     end_date: Mapped[datetime]
@@ -28,14 +28,14 @@ class FinanceMonth(Base):
 class FinanceType(Base):
     __tablename__ = "finance_type"
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(UniqueConstraint("name"))
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    name: Mapped[str]
 
 
 class FinanceHistory(Base):
     __tablename__ = "finance_history"
 
-    id: Mapped[int] = mapped_column(primary_key=True, auto_increment=True)
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("user.id"))
     finance_type_id: Mapped[int] = mapped_column(ForeignKey("finance_type.id"))
     title: Mapped[str]

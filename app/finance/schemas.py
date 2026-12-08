@@ -17,3 +17,11 @@ class FinanceResponse(FinanceCreate):
 
 class FinanceUpdate(FinanceCreate):
     id: int
+
+class FinanceHistoryRow(BaseModel):
+    id: int
+    title: str
+    amount: float
+    finance_type: FinanceType
+    current_date: datetime.date
+
