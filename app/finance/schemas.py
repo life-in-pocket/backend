@@ -1,14 +1,20 @@
 import datetime
 
-from pydantic import BaseModel
+from pydantic import AliasChoices, BaseModel, Field
 
 
 class FinanceCreate(BaseModel):
     title: str
     amount: float
-    finance_type: str
-    start_date: datetime.date
-    end_date: datetime.date
+    finance_type: str = Field(
+        validation_alias=AliasChoices("finance_type", "type"),
+    )
+    start_date: datetime.date = Field(
+        validation_alias=AliasChoices("start_date", "startDate"),
+    )
+    end_date: datetime.date = Field(
+        validation_alias=AliasChoices("end_date", "endDate"),
+    )
 
 
 class FinanceResponse(FinanceCreate):

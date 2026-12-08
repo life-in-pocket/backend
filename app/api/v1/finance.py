@@ -28,14 +28,22 @@ async def get_finances(
     return finances
 
 
-@router.post("/create-finance-block", response_model=FinanceResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/create-finance-block",
+    response_model=FinanceResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 async def create_finance_block(finance: FinanceCreate, db: SessionDep, user: CurrentUser):
     new_finance = await finance_service.create_finance_block(finance, db, user)
     logger.info("Create finance block")
     return new_finance
 
 
-@router.put("/update-finance-block/{finance_id}", response_model=FinanceResponse, status_code=status.HTTP_200_OK)
+@router.put(
+    "/update-finance-block/{finance_id}",
+    response_model=FinanceResponse,
+    status_code=status.HTTP_200_OK,
+)
 async def update_finance_block(
     finance_id: int, finance: FinanceUpdate, db: SessionDep, user: CurrentUser
 ):
@@ -60,7 +68,12 @@ async def get_money(db: SessionDep, user: CurrentUser):
     return money
 
 
-@router.patch("/change-amount/{finance_id}", response_model=FinanceResponse, status_code=status.HTTP_200_OK)
+@router.api_route(
+    "/change-amount/{finance_id}",
+    methods=["PATCH", "PUT"],
+    response_model=FinanceResponse,
+    status_code=status.HTTP_200_OK,
+)
 async def update_money(
     finance_id: int,
     current_date: datetime.date,
