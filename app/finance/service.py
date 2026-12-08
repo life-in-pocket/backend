@@ -1,177 +1,250 @@
-from datetime import datetime
+﻿import datetime
 
-from sqlalchemy import select, func
-from sqlalchemy.orm import contains_eager
+from fastapi import HTTPException, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from fastapi import HTTPException
 
-from app.finance.schemas import FinanceResponse, FinanceCreate, FinanceUpdate, FinanceHistoryRow
+from app.finance.model import Finance, FinanceHistory, FinanceMonth, FinanceType
+from app.finance.schemas import FinanceCreate, FinanceHistoryRow, FinanceUpdate
 from app.user.model import User
-from app.finance.model import Finance, FinanceType, FinanceMonth, FinanceHistory
 
 
-async def get_finance(first_date: datetime.date, last_date: datetime.date, db: AsyncSession, user: User) -> list(Finance):
+def _validate_date_range(first_date: datetime.date, last_date: datetime.date) -> None:
+    if first_date > last_date:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="first_date must be before or equal to last_date",
+        )
+
+
+async def _get_finance_type_id(db: AsyncSession, finance_type_name: str) -> int:
+    finance_type_id = await db.scalar(
+        select(FinanceType.id).where(FinanceType.name == finance_type_name)
+    )
+    if finance_type_id is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Finance type not found")
+    return finance_type_id
+
+
+def _to_finance_response(row: tuple) -> dict:
+    finance_id, title, amount, finance_type, start_date, end_date = row
+    return {
+        "id": finance_id,
+        "title": title,
+        "amount": amount,
+        "finance_type": finance_type,
+        "start_date": start_date,
+        "end_date": end_date,
+    }
+
+
+async def get_finances(
+    first_date: datetime.date,
+    last_date: datetime.date,
+    db: AsyncSession,
+    user: User,
+) -> list[dict]:
+    _validate_date_range(first_date, last_date)
+
     stmt = (
-        select(Finance.id, Finance.title, Finance.amount, FinanceType.name, Finance.start_date, Finance.end_date)
-        .join(FinanceType)
-        .where(User.id == user.id)
-        .where(first_date >= Finance.start_date)
-        .where(last_date <= Finance.end_date)
+        select(
+            Finance.id,
+            Finance.title,
+            FinanceMonth.amount,
+            FinanceType.name.label("finance_type"),
+            FinanceMonth.start_date,
+            FinanceMonth.end_date,
+        )
+        .join(FinanceMonth, FinanceMonth.finance_id == Finance.id)
+        .join(FinanceType, FinanceType.id == Finance.finance_type_id)
+        .where(Finance.owner_id == user.id)
+        .where(FinanceMonth.start_date <= last_date)
+        .where(FinanceMonth.end_date >= first_date)
+        .order_by(FinanceMonth.start_date.desc(), Finance.id.desc())
     )
 
-    result = await db.execute(stmt).scalars()
+    rows = (await db.execute(stmt)).all()
+    return [_to_finance_response(row) for row in rows]
 
-    return result
 
-async def create_finance_block(finance: FinanceCreate, db: AsyncSession, user: User) -> FinanceResponse:
-    stmt = (
-        select(Finance.id, Finance.title, Finance.amount, FinanceType.name)
-        .join(FinanceType)
-        .where(User.id == user.id)
-        .where(Finance.title == finance.title)
+async def create_finance_block(
+    finance: FinanceCreate, db: AsyncSession, user: User
+) -> dict:
+    existing = await db.scalar(
+        select(Finance.id).where(Finance.owner_id == user.id, Finance.title == finance.title)
     )
+    if existing is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Finance block already exists")
 
-    existing = await db.execute(stmt).scalar()
-
-    if existing is None:
-        raise HTTPException(status_code=404, detail="Block not found")
-
-    finance_type_id = (
-        select(FinanceType.id)
-        .where(finance.finance_type == FinanceType.name)
-    )
-
-    finance_type_id = await db.execute(finance_type_id)
+    finance_type_id = await _get_finance_type_id(db, finance.finance_type)
 
     new_finance = Finance(
         owner_id=user.id,
         title=finance.title,
-        finance_type_id=finance_type_id
+        finance_type_id=finance_type_id,
     )
-
     db.add(new_finance)
-    db.commit()
-
-    stmt = (
-        select(Finance)
-        .where(Finance.title == finance.title)
-    )
-
-    new_finance = await db.execute(stmt).scalar()
+    await db.flush()
 
     new_month_finance = FinanceMonth(
         finance_id=new_finance.id,
         amount=finance.amount,
         start_date=finance.start_date,
-        end_date=finance.end_date
+        end_date=finance.end_date,
     )
-
     db.add(new_month_finance)
     await db.commit()
 
+    return {
+        "id": new_finance.id,
+        "title": new_finance.title,
+        "amount": new_month_finance.amount,
+        "finance_type": finance.finance_type,
+        "start_date": new_month_finance.start_date,
+        "end_date": new_month_finance.end_date,
+    }
+
+
+async def update_finance_block(
+    finance: FinanceUpdate, db: AsyncSession, user: User
+) -> dict:
     stmt = (
-        select(Finance.id, Finance.title, FinanceMonth.amount, FinanceType.name, FinanceMonth.start_date, FinanceMonth.end_date)
-        .join(FinanceMonth)
-        .where(Finance.title == finance.title)
-        .where(User.id == user.id)
-    )
-
-    new_finance = await db.execute(stmt).scalar()
-
-    return new_finance
-
-async def update_finance_block(finance: FinanceUpdate, db: AsyncSession, user: User) -> FinanceResponse:
-    stmt = (
-        select(FinanceMonth)
-        .join(Finance)
-        .join(FinanceType)
-        .where(finance.id == FinanceMonth.id)
-        .where(User.id == user.id)
-        .options(contains_eager(FinanceMonth.finance))
-    )
-
-    update_finance = db.execute(stmt)
-
-    update_finance.finance.title = finance.title
-    update_finance.amount = finance.amount
-
-    await db.commit()
-    await db.refresh(update_finance)
-
-    return update_finance
-
-
-async def delete_finance_block(finance: FinanceResponse, db: AsyncSession, user: User) -> FinanceResponse:
-    stmt = (
-        select(Finance)
+        select(Finance, FinanceMonth)
+        .join(FinanceMonth, FinanceMonth.finance_id == Finance.id)
         .where(Finance.id == finance.id)
+        .where(Finance.owner_id == user.id)
+        .where(FinanceMonth.start_date == finance.start_date)
+        .where(FinanceMonth.end_date == finance.end_date)
     )
+    result = (await db.execute(stmt)).first()
+    if result is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Finance block not found")
 
-    deleted_finance = await db.execute(stmt).scalar()
+    finance_row, finance_month = result
+    finance_type_id = await _get_finance_type_id(db, finance.finance_type)
 
-    await db.delete(deleted_finance)
+    finance_row.title = finance.title
+    finance_row.finance_type_id = finance_type_id
+    finance_month.amount = finance.amount
+    finance_month.start_date = finance.start_date
+    finance_month.end_date = finance.end_date
+
     await db.commit()
 
-    return deleted_finance
+    return {
+        "id": finance_row.id,
+        "title": finance_row.title,
+        "amount": finance_month.amount,
+        "finance_type": finance.finance_type,
+        "start_date": finance_month.start_date,
+        "end_date": finance_month.end_date,
+    }
 
-async def get_money(db: AsyncSession, user: User) -> int:
+
+async def delete_finance_block(finance_id: int, db: AsyncSession, user: User) -> None:
+    finance_row = await db.scalar(
+        select(Finance).where(Finance.id == finance_id, Finance.owner_id == user.id)
+    )
+    if finance_row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Finance block not found")
+
+    await db.delete(finance_row)
+    await db.commit()
+
+
+async def get_money(db: AsyncSession, user: User) -> float:
     stmt = (
-        select(func.sum(FinanceMonth.amount))
-        .join(Finance)
+        select(func.coalesce(func.sum(FinanceMonth.amount), 0))
+        .join(Finance, Finance.id == FinanceMonth.finance_id)
         .where(Finance.owner_id == user.id)
-        .group_by(Finance.owner_id)
     )
+    return float((await db.execute(stmt)).scalar_one())
 
-    result = await db.execute(stmt).scalar()
-    return result
 
-async def history_create_row(finance: FinanceHistoryRow, db: AsyncSession, user: User) -> None:
-
-    finance_type_id = (
-        select(FinanceType.id)
-        .where(finance.finance_type == FinanceType.name)
-    )
-
-    finance_type_id = await db.execute(finance_type_id)
+async def create_history_row(finance: FinanceHistoryRow, db: AsyncSession, user: User) -> FinanceHistory:
+    finance_type_id = await _get_finance_type_id(db, finance.finance_type)
 
     history_row = FinanceHistory(
         owner_id=user.id,
         finance_type_id=finance_type_id,
         title=finance.title,
         amount=finance.amount,
-        date=finance.current_date
+        date=datetime.datetime.combine(finance.current_date, datetime.time.min),
     )
-
     db.add(history_row)
-    await db.commit()
+    return history_row
 
 
-async def update_money(finance: FinanceHistoryRow, db: AsyncSession, user: User):
+async def update_money(
+    current_date: datetime.date,
+    finance: FinanceHistoryRow,
+    db: AsyncSession,
+    user: User,
+) -> dict:
     stmt = (
-        select(Finance)
-        .where(finance.id == Finance.id)
+        select(Finance, FinanceMonth, FinanceType.name)
+        .join(FinanceMonth, FinanceMonth.finance_id == Finance.id)
+        .join(FinanceType, FinanceType.id == Finance.finance_type_id)
+        .where(Finance.id == finance.id)
         .where(Finance.owner_id == user.id)
+        .where(FinanceMonth.start_date <= current_date)
+        .where(FinanceMonth.end_date >= current_date)
     )
+    result = (await db.execute(stmt)).first()
+    if result is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Finance block not found for the given date")
 
-    new_money = await db.execute(stmt).scalar()
+    finance_row, finance_month, finance_type_name = result
+    finance_month.amount += finance.amount
 
-    new_money.amount += finance.amount
-
-    await history_create_row(finance, db, user)
+    await create_history_row(
+        FinanceHistoryRow(
+            id=finance_row.id,
+            title=finance.title or finance_row.title,
+            amount=finance.amount,
+            finance_type=finance.finance_type or finance_type_name,
+            current_date=current_date,
+        ),
+        db,
+        user,
+    )
 
     await db.commit()
-    await db.refresh(new_money)
 
-    return new_money
+    return {
+        "id": finance_row.id,
+        "title": finance_row.title,
+        "amount": finance_month.amount,
+        "finance_type": finance_type_name,
+        "start_date": finance_month.start_date,
+        "end_date": finance_month.end_date,
+    }
 
-async def get_history(db: AsyncSession, user: User) -> list(FinanceResponse):
+
+async def get_history(
+    current_date: datetime.date, db: AsyncSession, user: User
+) -> list[dict]:
     stmt = (
-        select(FinanceHistory)
+        select(
+            FinanceHistory.id,
+            FinanceHistory.title,
+            FinanceHistory.amount,
+            FinanceType.name.label("finance_type"),
+            FinanceHistory.date,
+        )
+        .join(FinanceType, FinanceType.id == FinanceHistory.finance_type_id)
         .where(FinanceHistory.owner_id == user.id)
-        .order_by(FinanceHistory.date)
+        .where(func.date(FinanceHistory.date) == current_date)
+        .order_by(FinanceHistory.date.desc(), FinanceHistory.id.desc())
     )
-
-    history = await db.execute(stmt).scalars()
-
-    return history
-
+    rows = (await db.execute(stmt)).all()
+    return [
+        {
+            "id": row.id,
+            "title": row.title,
+            "amount": row.amount,
+            "finance_type": row.finance_type,
+            "current_date": row.date.date() if hasattr(row.date, "date") else row.date,
+        }
+        for row in rows
+    ]

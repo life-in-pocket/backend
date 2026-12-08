@@ -1,52 +1,69 @@
-import datetime
+﻿import datetime
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response, status
 from loguru import logger
 
-from app.finance.schemas import FinanceResponse, FinanceCreate, FinanceUpdate, FinanceHistoryRow
-from app.api.deps import SessionDep, CurrentUser
-from app.finance.service import get_finance, create_finance_block, update_finance_block
+from app.api.deps import CurrentUser, SessionDep
+from app.finance import service as finance_service
+from app.finance.schemas import FinanceCreate, FinanceHistoryRow, FinanceResponse, FinanceUpdate
 
 router = APIRouter(tags=["finance"], prefix="/finance")
 
-@router.get("/", response_model=list(FinanceResponse), status_code=200)
-async def get_finance(first_date: datetime.date, last_date: datetime.date, db: SessionDep, user: CurrentUser):
-    finances = await get_finance(first_date, last_date, db, user)
+
+@router.get("/", response_model=list[FinanceResponse], status_code=status.HTTP_200_OK)
+async def get_finances(
+    first_date: datetime.date,
+    last_date: datetime.date,
+    db: SessionDep,
+    user: CurrentUser,
+):
+    finances = await finance_service.get_finances(first_date, last_date, db, user)
     logger.info("Fetch finance")
     return finances
 
-@router.post("/create-finance-block", response_model=FinanceResponse, status_code=201)
+
+@router.post("/create-finance-block", response_model=FinanceResponse, status_code=status.HTTP_201_CREATED)
 async def create_finance_block(finance: FinanceCreate, db: SessionDep, user: CurrentUser):
-    new_finance = create_finance_block(finance, db, user)
+    new_finance = await finance_service.create_finance_block(finance, db, user)
     logger.info("Create finance block")
     return new_finance
 
-@router.put("/update-finance-block", response_model=FinanceResponse, status_code=200)
+
+@router.put("/update-finance-block", response_model=FinanceResponse, status_code=status.HTTP_200_OK)
 async def update_finance_block(finance: FinanceUpdate, db: SessionDep, user: CurrentUser):
-    update_finance = await update_finance_block(finance, db, user)
+    updated_finance = await finance_service.update_finance_block(finance, db, user)
     logger.info("Update finance block")
-    return update_finance
+    return updated_finance
 
-@router.delete("/delete-finance-block", response_model=FinanceResponse, status_code=203)
-async def delete_finance_block(finance: FinanceResponse, db: SessionDep, user: CurrentUser):
-    delete_finance = await delete_finance_block(finance, db, user)
+
+@router.delete("/delete-finance-block/{finance_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_finance_block(finance_id: int, db: SessionDep, user: CurrentUser):
+    await finance_service.delete_finance_block(finance_id, db, user)
     logger.info("Delete finance block")
-    return delete_finance
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
-@router.get("/money", response_model=int, status_code=200)
+
+@router.get("/money", response_model=float, status_code=status.HTTP_200_OK)
 async def get_money(db: SessionDep, user: CurrentUser):
-    money = await get_money(db, user)
+    money = await finance_service.get_money(db, user)
     logger.info("Get money")
     return money
 
-@router.patch("/change-amount", response_model=FinanceResponse, status_code=200)
-async def update_money(current_date: datetime.date, finance: FinanceHistoryRow, db: SessionDep, user: CurrentUser):
-    update_amount = await update_money(current_date, finance, db, user)
-    logger.info("Update money")
-    return update_amount
 
-@router.get("/history", response_model=list(FinanceHistoryRow), status_code=200)
+@router.patch("/change-amount", response_model=FinanceResponse, status_code=status.HTTP_200_OK)
+async def update_money(
+    current_date: datetime.date,
+    finance: FinanceHistoryRow,
+    db: SessionDep,
+    user: CurrentUser,
+):
+    updated_amount = await finance_service.update_money(current_date, finance, db, user)
+    logger.info("Update money")
+    return updated_amount
+
+
+@router.get("/history", response_model=list[FinanceHistoryRow], status_code=status.HTTP_200_OK)
 async def get_history(current_date: datetime.date, db: SessionDep, user: CurrentUser):
-    history = await get_history(db, user, current_date)
+    history = await finance_service.get_history(current_date, db, user)
     logger.info("Get history")
     return history
