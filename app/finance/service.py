@@ -5,7 +5,12 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.finance.model import Finance, FinanceHistory, FinanceMonth, FinanceType
-from app.finance.schemas import FinanceCreate, FinanceHistoryRow, FinanceUpdate
+from app.finance.schemas import (
+    FinanceCreate,
+    FinanceHistoryRow,
+    FinanceUpdate,
+    MoneyUpdate,
+)
 from app.user.model import User
 
 
@@ -106,12 +111,12 @@ async def create_finance_block(
 
 
 async def update_finance_block(
-    finance: FinanceUpdate, db: AsyncSession, user: User
+    finance_id: int, finance: FinanceUpdate, db: AsyncSession, user: User
 ) -> dict:
     stmt = (
         select(Finance, FinanceMonth)
         .join(FinanceMonth, FinanceMonth.finance_id == Finance.id)
-        .where(Finance.id == finance.id)
+        .where(Finance.id == finance_id)
         .where(Finance.owner_id == user.id)
         .where(FinanceMonth.start_date == finance.start_date)
         .where(FinanceMonth.end_date == finance.end_date)
@@ -176,8 +181,9 @@ async def create_history_row(finance: FinanceHistoryRow, db: AsyncSession, user:
 
 
 async def update_money(
+    finance_id: int,
     current_date: datetime.date,
-    finance: FinanceHistoryRow,
+    finance: MoneyUpdate,
     db: AsyncSession,
     user: User,
 ) -> dict:
@@ -185,7 +191,7 @@ async def update_money(
         select(Finance, FinanceMonth, FinanceType.name)
         .join(FinanceMonth, FinanceMonth.finance_id == Finance.id)
         .join(FinanceType, FinanceType.id == Finance.finance_type_id)
-        .where(Finance.id == finance.id)
+        .where(Finance.id == finance_id)
         .where(Finance.owner_id == user.id)
         .where(FinanceMonth.start_date <= current_date)
         .where(FinanceMonth.end_date >= current_date)

@@ -5,7 +5,13 @@ from loguru import logger
 
 from app.api.deps import CurrentUser, SessionDep
 from app.finance import service as finance_service
-from app.finance.schemas import FinanceCreate, FinanceHistoryRow, FinanceResponse, FinanceUpdate
+from app.finance.schemas import (
+    FinanceCreate,
+    FinanceHistoryRow,
+    FinanceResponse,
+    FinanceUpdate,
+    MoneyUpdate,
+)
 
 router = APIRouter(tags=["finance"], prefix="/finance")
 
@@ -29,9 +35,13 @@ async def create_finance_block(finance: FinanceCreate, db: SessionDep, user: Cur
     return new_finance
 
 
-@router.put("/update-finance-block", response_model=FinanceResponse, status_code=status.HTTP_200_OK)
-async def update_finance_block(finance: FinanceUpdate, db: SessionDep, user: CurrentUser):
-    updated_finance = await finance_service.update_finance_block(finance, db, user)
+@router.put("/update-finance-block/{finance_id}", response_model=FinanceResponse, status_code=status.HTTP_200_OK)
+async def update_finance_block(
+    finance_id: int, finance: FinanceUpdate, db: SessionDep, user: CurrentUser
+):
+    updated_finance = await finance_service.update_finance_block(
+        finance_id, finance, db, user
+    )
     logger.info("Update finance block")
     return updated_finance
 
@@ -50,14 +60,17 @@ async def get_money(db: SessionDep, user: CurrentUser):
     return money
 
 
-@router.patch("/change-amount", response_model=FinanceResponse, status_code=status.HTTP_200_OK)
+@router.patch("/change-amount/{finance_id}", response_model=FinanceResponse, status_code=status.HTTP_200_OK)
 async def update_money(
+    finance_id: int,
     current_date: datetime.date,
-    finance: FinanceHistoryRow,
+    finance: MoneyUpdate,
     db: SessionDep,
     user: CurrentUser,
 ):
-    updated_amount = await finance_service.update_money(current_date, finance, db, user)
+    updated_amount = await finance_service.update_money(
+        finance_id, current_date, finance, db, user
+    )
     logger.info("Update money")
     return updated_amount
 

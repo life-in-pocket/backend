@@ -16,7 +16,13 @@ class FinanceResponse(FinanceCreate):
 
 
 class FinanceUpdate(FinanceCreate):
-    id: int
+    pass
+
+
+class MoneyUpdate(BaseModel):
+    amount: float
+    title: str | None = None
+    finance_type: str | None = None
 
 
 class FinanceHistoryRow(BaseModel):

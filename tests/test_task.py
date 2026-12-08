@@ -453,3 +453,40 @@ async def test_generation_preserves_existing_per_day_values(client, db):
     assert existing.time == 9.5
     assert existing.target == 8.0
     assert existing.description == "my note"
+
+
+@pytest.mark.asyncio
+async def test_get_block_by_id_returns_owned_day_task(client, db):
+    me = await _make_user(db, "me@example.com")
+    day_task = await _make_day_task(db, me, "mine", time=3.5, target=4.0)
+
+    response = await client.get(f"/days/{day_task.id}", headers=_auth(me))
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["id"] == day_task.id
+    assert body["task_id"] == day_task.task_id
+    assert body["date"] == TODAY.isoformat()
+    assert body["time"] == 3.5
+    assert body["target"] == 4.0
+    assert body["task"]["title"] == "mine"
+
+
+@pytest.mark.asyncio
+async def test_get_block_by_id_hides_other_users_block(client, db):
+    me = await _make_user(db, "me@example.com")
+    other = await _make_user(db, "other@example.com")
+    day_task = await _make_day_task(db, other, "theirs")
+
+    response = await client.get(f"/days/{day_task.id}", headers=_auth(me))
+
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_get_block_by_id_rejects_non_numeric_id(client, db):
+    me = await _make_user(db, "me@example.com")
+
+    response = await client.get("/days/not-an-id", headers=_auth(me))
+
+    assert response.status_code == 422

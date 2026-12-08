@@ -35,6 +35,15 @@ async def get_all_tasks(date: datetime.date, db: SessionDep, current_user: Curre
     )
 
 
+@router.get(
+    "/{day_task_id}",
+    response_model=DayTaskResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def get_block_by_id(block: OwnedDayTask):
+    return block
+
+
 @router.post(
     "/day-tasks", response_model=DayTaskResponse, status_code=status.HTTP_201_CREATED
 )
