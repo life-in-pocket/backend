@@ -1,5 +1,5 @@
 from pydantic import BaseModel, ConfigDict, EmailStr
-from typing import List
+
 
 class UserBase(BaseModel):
     username: str
@@ -14,6 +14,7 @@ class UserLogin(BaseModel):
 
 class UserResponse(UserBase):
     id: int
+    email_verified: bool
 
     model_config = ConfigDict(from_attributes=True)
 

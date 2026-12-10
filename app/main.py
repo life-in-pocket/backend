@@ -8,6 +8,11 @@ from app.api.v1.router import router as api_router
 from app.core.config import settings
 from app.db.base import Base
 from app.db.session import engine
+from app.finance.migrations import (
+    normalize_finance_amounts,
+    remove_legacy_finance_types,
+)
+from app.finance.seed import seed_finance_types
 
 
 def _rename_legacy_active_period_table(sync_conn) -> None:
@@ -24,6 +29,9 @@ async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(_rename_legacy_active_period_table)
         await conn.run_sync(Base.metadata.create_all)
+        await seed_finance_types(conn)
+        await remove_legacy_finance_types(conn)
+        await normalize_finance_amounts(conn)
     yield
 
     await engine.dispose()

@@ -1,5 +1,6 @@
 import datetime
 from typing import TYPE_CHECKING
+
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
@@ -10,6 +11,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.db.base import Base
 
 if TYPE_CHECKING:
@@ -23,10 +25,14 @@ class Task(Base):
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     title: Mapped[str]
     target_default: Mapped[float] = mapped_column(Float)
-    start_date: Mapped[datetime.date] = mapped_column(Date, nullable=False, default=datetime.date.today)
+    start_date: Mapped[datetime.date] = mapped_column(
+        Date, nullable=False, default=datetime.date.today
+    )
     time_default: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
 
-    day_tasks: Mapped[list["DayTask"]] = relationship(back_populates="task", cascade="all, delete-orphan")
+    day_tasks: Mapped[list["DayTask"]] = relationship(
+        back_populates="task", cascade="all, delete-orphan"
+    )
     owner: Mapped["User"] = relationship(back_populates="tasks")
     active_periods: Mapped[list["TaskActivePeriod"]] = relationship(
         back_populates="task", cascade="all, delete-orphan"
