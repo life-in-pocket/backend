@@ -34,7 +34,9 @@ class FinanceMonth(Base):
     __tablename__ = "finance_month"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    finance_id: Mapped[int] = mapped_column(ForeignKey("finance.id", ondelete="CASCADE"), index=True)
+    finance_id: Mapped[int] = mapped_column(
+        ForeignKey("finance.id", ondelete="CASCADE"), index=True
+    )
     start_date: Mapped[datetime.date] = mapped_column(Date)
     end_date: Mapped[datetime.date] = mapped_column(Date)
     amount: Mapped[float] = mapped_column(Float)

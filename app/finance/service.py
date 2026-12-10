@@ -14,6 +14,22 @@ from app.finance.schemas import (
 from app.user.model import User
 
 
+def _signed_amount(amount: float, finance_type: str) -> float:
+    if finance_type == "outcome":
+        return -abs(amount)
+    if finance_type == "income":
+        return abs(amount)
+    return amount
+
+
+def _history_date(value) -> datetime.date:
+    if isinstance(value, datetime.datetime):
+        if value.tzinfo is not None:
+            value = value.astimezone()
+        return value.date()
+    return value
+
+
 def _validate_date_range(first_date: datetime.date, last_date: datetime.date) -> None:
     if first_date > last_date:
         raise HTTPException(
@@ -79,7 +95,10 @@ async def create_finance_block(
         select(Finance.id).where(Finance.owner_id == user.id, Finance.title == finance.title)
     )
     if existing is not None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Finance block already exists")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Finance block already exists",
+        )
 
     finance_type_id = await _get_finance_type_id(db, finance.finance_type)
 
@@ -93,7 +112,7 @@ async def create_finance_block(
 
     new_month_finance = FinanceMonth(
         finance_id=new_finance.id,
-        amount=finance.amount,
+        amount=_signed_amount(finance.amount, finance.finance_type),
         start_date=finance.start_date,
         end_date=finance.end_date,
     )
@@ -130,7 +149,7 @@ async def update_finance_block(
 
     finance_row.title = finance.title
     finance_row.finance_type_id = finance_type_id
-    finance_month.amount = finance.amount
+    finance_month.amount = _signed_amount(finance.amount, finance.finance_type)
     finance_month.start_date = finance.start_date
     finance_month.end_date = finance.end_date
 
@@ -166,7 +185,9 @@ async def get_money(db: AsyncSession, user: User) -> float:
     return float((await db.execute(stmt)).scalar_one())
 
 
-async def create_history_row(finance: FinanceHistoryRow, db: AsyncSession, user: User) -> FinanceHistory:
+async def create_history_row(
+    finance: FinanceHistoryRow, db: AsyncSession, user: User
+) -> FinanceHistory:
     finance_type_id = await _get_finance_type_id(db, finance.finance_type)
 
     history_row = FinanceHistory(
@@ -198,16 +219,20 @@ async def update_money(
     )
     result = (await db.execute(stmt)).first()
     if result is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Finance block not found for the given date")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Finance block not found for the given date",
+        )
 
     finance_row, finance_month, finance_type_name = result
-    finance_month.amount += finance.amount
+    delta = _signed_amount(finance.amount, finance_type_name)
+    finance_month.amount += delta
 
     await create_history_row(
         FinanceHistoryRow(
             id=finance_row.id,
             title=finance.title or finance_row.title,
-            amount=finance.amount,
+            amount=delta,
             finance_type=finance.finance_type or finance_type_name,
             current_date=current_date,
         ),
@@ -228,7 +253,7 @@ async def update_money(
 
 
 async def get_history(
-    current_date: datetime.date, db: AsyncSession, user: User
+    current_date: datetime.date | None, db: AsyncSession, user: User
 ) -> list[dict]:
     stmt = (
         select(
@@ -240,17 +265,22 @@ async def get_history(
         )
         .join(FinanceType, FinanceType.id == FinanceHistory.finance_type_id)
         .where(FinanceHistory.owner_id == user.id)
-        .where(func.date(FinanceHistory.date) == current_date)
         .order_by(FinanceHistory.date.desc(), FinanceHistory.id.desc())
     )
     rows = (await db.execute(stmt)).all()
-    return [
-        {
-            "id": row.id,
-            "title": row.title,
-            "amount": row.amount,
-            "finance_type": row.finance_type,
-            "current_date": row.date.date() if hasattr(row.date, "date") else row.date,
-        }
-        for row in rows
-    ]
+
+    result = []
+    for row in rows:
+        row_date = _history_date(row.date)
+        if current_date is not None and row_date != current_date:
+            continue
+        result.append(
+            {
+                "id": row.id,
+                "title": row.title,
+                "amount": row.amount,
+                "finance_type": row.finance_type,
+                "current_date": row_date,
+            }
+        )
+    return result

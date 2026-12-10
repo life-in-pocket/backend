@@ -89,7 +89,11 @@ async def update_money(
 
 
 @router.get("/history", response_model=list[FinanceHistoryRow], status_code=status.HTTP_200_OK)
-async def get_history(current_date: datetime.date, db: SessionDep, user: CurrentUser):
+async def get_history(
+    db: SessionDep,
+    user: CurrentUser,
+    current_date: datetime.date | None = None,
+):
     history = await finance_service.get_history(current_date, db, user)
     logger.info("Get history")
     return history
